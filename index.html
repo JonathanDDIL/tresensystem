@@ -531,6 +531,8 @@
       }
 
       .report-button {
+        display: grid;
+        place-items: center;
         padding: 12px 18px;
         font-weight: 700;
         flex-shrink: 0;
@@ -983,7 +985,12 @@
             <path d="M4 21v-1a8 8 0 0 1 16 0v1Z" />
           </svg>
         </button>
-        <button id="report" class="report-button">Bericht</button>
+        <button id="report" class="report-button" aria-label="Bericht" aria-haspopup="dialog">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 21h18M4 21v-5h3v5m2 0v-8h3v8m2 0V10h3v11m2 0V7h2v14M4 12l11-8m-4 0h4v4" />
+          </svg>
+        </button>
         <button id="bierwart" class="people-button">Bierwart</button>
         <div class="account">
           <div>Angemeldet als: <span id="person-name"></span></div>
