@@ -172,6 +172,42 @@ function recordStockChange(data, input, now) {
   return {};
 }
 
+const breakageProducts = [
+  { id: "wappenglas", name: "Wappenglas", price: 500 },
+  { id: "flaschenpfand", name: "Flaschenpfand", price: 100 },
+  { id: "glasmuell", name: "Glasmüll", price: 50 },
+];
+
+function bookBreakage(data, input, person, month, createdAt) {
+  requireInput(typeof input.id === "string" && /^[0-9a-f-]{36}$/i.test(input.id) &&
+    Array.isArray(input.quantities) && input.quantities.length === breakageProducts.length &&
+    input.quantities.every((quantity) => Number.isInteger(quantity) && quantity >= 0 && quantity <= 99) &&
+    input.quantities.some((quantity) => quantity > 0), "Ungültige Trümmern-Buchung.");
+  const prior = data.transactions.filter((entry) => entry.breakageId === input.id);
+  if (prior.length) {
+    requireInput(prior[0].personId === person.id && breakageProducts.every(({ id }, i) =>
+      (prior.find((entry) => entry.productId === id)?.quantity ?? 0) === input.quantities[i]),
+      "Buchungskennung bereits vergeben.");
+    return { duplicate: true };
+  }
+  requireInput(month === input.month, "Der Monat hat gewechselt. Bitte die Beträge erneut prüfen.");
+  let balance = balanceAt(data, person.id, month);
+  for (const [index, product] of breakageProducts.entries()) {
+    const quantity = input.quantities[index];
+    if (!quantity) continue;
+    const totalCents = quantity * product.price;
+    balance -= totalCents;
+    requireInput(Number.isSafeInteger(balance), "Ungültiger Kontostand.");
+    data.transactions.push({
+      id: randomUUID(), breakageId: input.id, personId: person.id,
+      personName: person.name, beerName: person.beerName, productId: product.id,
+      productName: product.name, quantity, unitPriceCents: product.price,
+      totalCents, balanceAfterCents: balance, month, createdAt,
+    });
+  }
+  return {};
+}
+
 function applyChange(data, input) {
   requireInput(input && typeof input === "object", "Ungültige Anfrage.");
   if (input.action === "record-inventory" || input.action === "record-delivery") {
@@ -187,6 +223,7 @@ function applyChange(data, input) {
   const now = new Date();
   const month = monthFormat.format(now);
   const createdAt = now.toISOString();
+  if (input.action === "book-breakage") return bookBreakage(data, input, person, month, createdAt);
   if (input.action === "topup") {
     const approver = data.people.find(({ nfcId }) => nfcId === input.chip);
     requireInput(approver && approver.id !== person.id, "Bitte den Chip einer anderen Person verwenden.");

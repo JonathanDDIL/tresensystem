@@ -775,6 +775,23 @@
         padding-inline: 16px;
       }
 
+      .breakage-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto auto;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .breakage-row button {
+        min-width: 38px;
+        font-size: 20px;
+      }
+
+      .breakage-row output {
+        min-width: 2ch;
+        text-align: center;
+      }
+
       .inventory-item {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 6rem;
@@ -1456,6 +1473,26 @@
       </form>
     </dialog>
 
+    <dialog id="breakage-dialog" class="modal" aria-labelledby="breakage-title">
+      <form id="breakage-form" class="modal-body">
+        <div class="modal-head">
+          <div class="modal-heading">
+            <button id="breakage-back" class="modal-back" type="button" aria-label="Zurück" hidden>
+              <svg aria-hidden="true"><use href="#modal-back-icon" /></svg>
+            </button>
+            <h2 id="breakage-title">Trümmern</h2>
+          </div>
+          <button type="button" class="close" data-close="breakage-dialog" aria-label="Schließen">×</button>
+        </div>
+        <p id="breakage-person"></p>
+        <div id="breakage-items" class="admin-form"></div>
+        <p id="breakage-balance" hidden></p>
+        <p>Gesamtpreis: <strong id="breakage-total" aria-live="polite"></strong></p>
+        <p id="breakage-error" class="error" role="alert" hidden></p>
+        <button id="breakage-save" type="submit" class="primary positive">Bestätigen</button>
+      </form>
+    </dialog>
+
     <!-- JAVASCRIPT: Daten, Speicherung und Reaktionen auf die Bedienung. -->
     <script>
       "use strict";
@@ -1550,7 +1587,7 @@
               transaction &&
               typeof transaction.id === "string" &&
               knownPerson(transaction.personId) &&
-              drinks.some((drink) => drink.id === transaction.productId) &&
+              [...drinks, ...breakageProducts].some((drink) => drink.id === transaction.productId) &&
               Number.isInteger(transaction.quantity) &&
               transaction.quantity >= 1 &&
               transaction.quantity <= 99 &&
@@ -1775,7 +1812,107 @@
         showDialog("product-dialog");
       }
 
-      // 11. Raster aufbauen: pro Zeile drei Getränke und rechts A, B oder C.
+      const breakageProducts = [
+        { id: "wappenglas", name: "Wappenglas", price: 500 },
+        { id: "flaschenpfand", name: "Flaschenpfand", price: 100 },
+        { id: "glasmuell", name: "Glasmüll", price: 50 },
+      ];
+      let breakage;
+
+      function renderBreakage() {
+        const { quantities, reviewMonth, busy } = breakage;
+        const review = Boolean(reviewMonth);
+        const total = breakageProducts.reduce((sum, product, i) =>
+          sum + product.price * quantities[i], 0);
+        $("breakage-total").textContent = euro(total);
+        $("breakage-back").hidden = !review;
+        $("breakage-back").disabled = busy;
+        $("breakage-save").textContent = review ? "Buchen" : "Bestätigen";
+        $("breakage-save").disabled = total === 0 || busy;
+        $("breakage-balance").hidden = !review;
+        $("breakage-balance").textContent =
+          `Neues Guthaben: ${euro(balanceFor(breakage.personId) - total)}`;
+        for (const [i, row] of [...$("breakage-items").children].entries()) {
+          const [minus, plus] = row.querySelectorAll("button");
+          row.querySelector("output").textContent = quantities[i];
+          minus.disabled = review || quantities[i] === 0;
+          plus.disabled = review || quantities[i] === 99;
+        }
+      }
+
+      function openBreakage() {
+        if (!storageReady || !activePerson || breakage?.busy) return;
+        breakage = { id: crypto.randomUUID(), personId: activePerson.id, quantities: [0, 0, 0] };
+        renderPersonName($("breakage-person"), activePerson);
+        $("breakage-error").hidden = true;
+        const items = $("breakage-items");
+        items.replaceChildren();
+        breakageProducts.forEach(({ name, price }, i) => {
+          const row = document.createElement("div");
+          row.className = "breakage-row";
+          const label = document.createElement("span");
+          label.textContent = `${name} (${euro(price)})`;
+          const output = document.createElement("output");
+          row.append(label, output);
+          for (const delta of [-1, 1]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = delta < 0 ? "−" : "+";
+            button.setAttribute("aria-label", name + (delta < 0 ? " verringern" : " erhöhen"));
+            button.addEventListener("click", () => {
+              breakage.quantities[i] += delta;
+              breakage.id = crypto.randomUUID();
+              renderBreakage();
+            });
+            row.append(button);
+          }
+          items.append(row);
+        });
+        renderBreakage();
+        showDialog("breakage-dialog");
+      }
+
+      $("breakage-back").addEventListener("click", () => {
+        breakage.reviewMonth = null;
+        $("breakage-error").hidden = true;
+        renderBreakage();
+      });
+
+      $("breakage-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if ($("breakage-save").disabled) return;
+        if (!breakage.reviewMonth) {
+          breakage.reviewMonth = monthKey();
+          renderBreakage();
+          return;
+        }
+        const current = breakage;
+        current.busy = true;
+        $("breakage-error").hidden = true;
+        renderBreakage();
+        try {
+          const { state: saved } = await requestState({
+            action: "book-breakage", id: current.id, personId: current.personId,
+            quantities: current.quantities, month: current.reviewMonth,
+          });
+          useServerState(saved);
+          $("breakage-dialog").close();
+          if (activePerson.id === current.personId) {
+            const total = breakageProducts.reduce((sum, product, i) =>
+              sum + product.price * current.quantities[i], 0);
+            showBookingReceipt("Trümmern", total);
+          }
+        } catch (error) {
+          if (current.reviewMonth !== monthKey()) current.reviewMonth = null;
+          $("breakage-error").textContent = error.message;
+          $("breakage-error").hidden = false;
+        } finally {
+          current.busy = false;
+          renderBreakage();
+        }
+      });
+
+      // 11. Raster aufbauen: pro Zeile drei Getränke und rechts A, T oder C.
       for (let row = 0; row < 3; row++) {
         for (let col = 0; col < 3; col++) {
           const drink = drinks[row * 3 + col];
@@ -1787,7 +1924,7 @@
         }
         const button = document.createElement("button");
         button.className = "action";
-        button.textContent = ["A", "B", "C"][row];
+        button.textContent = ["A", "T", "C"][row];
         button.setAttribute(
           "aria-label",
           `Taste ${button.textContent}, ohne zugewiesene Funktion`,
@@ -1795,6 +1932,10 @@
         if (row === 0) {
           button.setAttribute("aria-label", "A – Aufladen");
           button.addEventListener("click", openTopup);
+        }
+        if (row === 1) {
+          button.setAttribute("aria-label", "T – Trümmern");
+          button.addEventListener("click", openBreakage);
         }
         $("products").append(button);
       }
@@ -1975,6 +2116,32 @@
       });
 
       // 14. Buchung: Angaben prüfen, dauerhaft speichern und Bestätigung anzeigen.
+      function showBookingReceipt(label, totalCents) {
+        $("display-title").textContent = "Buchung erfolgreich";
+        $("display-title").closest(".display").classList.add("has-booking");
+        $("receipt").hidden = false;
+        $("receipt").replaceChildren();
+        const title = document.createElement("strong");
+        title.textContent = label;
+        $("receipt").append(title);
+        for (const [label, value] of [
+          ["Gebucht für", activePerson],
+          ["Gesamtpreis", euro(totalCents)],
+          ["Neues Guthaben", euro(balanceFor(activePerson.id))],
+        ]) {
+          const line = document.createElement("div");
+          line.className = "receipt-line";
+          const key = document.createElement("span"),
+            val = document.createElement("span");
+          key.textContent = label;
+          if (label === "Gebucht für") renderPersonName(val, value);
+          else val.textContent = value;
+          if (label === "Neues Guthaben") val.className = "balance";
+          line.append(key, val);
+          $("receipt").append(line);
+        }
+      }
+
       function showBookingError(message) {
         $("booking-error").textContent = message;
         $("booking-error").hidden = false;
@@ -2012,29 +2179,7 @@
           pendingBooking = null;
           useServerState(saved);
           if (activePerson.id !== transaction.personId) return;
-          $("display-title").textContent = "Buchung erfolgreich";
-          $("display-title").closest(".display").classList.add("has-booking");
-          $("receipt").hidden = false;
-          $("receipt").replaceChildren();
-          const title = document.createElement("strong");
-          title.textContent = `${transaction.quantity} × ${transaction.productName}`;
-          $("receipt").append(title);
-          for (const [label, value] of [
-            ["Gebucht für", activePerson],
-            ["Gesamtpreis", euro(transaction.totalCents)],
-            ["Neues Guthaben", euro(balanceFor(activePerson.id))],
-          ]) {
-            const line = document.createElement("div");
-            line.className = "receipt-line";
-            const key = document.createElement("span"),
-              val = document.createElement("span");
-            key.textContent = label;
-            if (label === "Gebucht für") renderPersonName(val, value);
-            else val.textContent = value;
-            if (label === "Neues Guthaben") val.className = "balance";
-            line.append(key, val);
-            $("receipt").append(line);
-          }
+          showBookingReceipt(`${transaction.quantity} × ${transaction.productName}`, transaction.totalCents);
           $("product-dialog").close();
           selectedDrink = null;
         } catch (error) {
@@ -2139,7 +2284,7 @@
         let maximum = 0;
         let bookingCount = 0;
         for (const entry of state.transactions) {
-          if (entry.month !== month) continue;
+          if (entry.month !== month || entry.breakageId) continue;
           if (!countsByPerson.has(entry.personId)) countsByPerson.set(entry.personId, new Map());
           const counts = countsByPerson.get(entry.personId);
           const quantity = (counts.get(entry.productId) || 0) + entry.quantity;
