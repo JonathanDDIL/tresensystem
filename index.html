@@ -1252,7 +1252,7 @@
             <input id="edit-beer-name" type="text" maxlength="80" autocomplete="off" required disabled />
           </label>
           <label class="admin-field">NFC-Kennung ersetzen
-            <input id="edit-person-nfc" readonly aria-haspopup="dialog" placeholder="Neuen Chip erfassen" disabled />
+            <input id="edit-person-nfc" readonly aria-haspopup="dialog" placeholder="Chip erfassen" disabled />
           </label>
           <label class="admin-field"
             >Neues Guthaben in Euro
@@ -2887,13 +2887,19 @@
       });
 
       let chipTarget;
+      const chipCode = $("new-person-chip-code");
+      function focusChipCode() {
+        chipCode.focus({ preventScroll: true });
+        chipCode.select();
+      }
+
       for (const id of ["new-person-nfc", "edit-person-nfc"]) {
         const field = $(id);
         const openChipDialog = () => {
           chipTarget = field;
-          $("new-person-chip-code").value = field.value;
+          chipCode.value = field.value;
           showDialog("new-person-chip-dialog");
-          $("new-person-chip-code").select();
+          focusChipCode();
         };
         field.addEventListener("click", openChipDialog);
         field.addEventListener("keydown", (event) => {
@@ -2902,10 +2908,10 @@
           openChipDialog();
         });
       }
-      $("new-person-scan").addEventListener("click", () => $("new-person-chip-code").focus());
+      $("new-person-scan").addEventListener("click", focusChipCode);
       $("new-person-chip-form").addEventListener("submit", (event) => {
         event.preventDefault();
-        const code = $("new-person-chip-code").value.trim();
+        const code = chipCode.value.trim();
         if (!code) return;
         chipTarget.value = code;
         if (chipTarget.id === "edit-person-nfc") updateBalanceSaveButton();
