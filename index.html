@@ -790,6 +790,7 @@
       }
 
       .breakage-row output {
+        font-weight: 700;
         min-width: 2ch;
         text-align: center;
       }
@@ -1494,7 +1495,7 @@
         <p id="breakage-person"></p>
         <div id="breakage-items" class="admin-form"></div>
         <p id="breakage-balance" hidden></p>
-        <p>Gesamtpreis: <strong id="breakage-total" aria-live="polite"></strong></p>
+        <p>Gesamtpreis: <strong id="breakage-total" class="balance" aria-live="polite"></strong></p>
         <p id="breakage-error" class="error" role="alert" hidden></p>
         <button id="breakage-save" type="submit" class="primary positive">Bestätigen</button>
       </form>
@@ -1860,7 +1861,7 @@
           const label = document.createElement("span");
           label.textContent = `${name} (${euro(price)})`;
           const output = document.createElement("output");
-          row.append(label, output);
+          row.append(label);
           for (const delta of [-1, 1]) {
             const button = document.createElement("button");
             button.type = "button";
@@ -1872,6 +1873,7 @@
               renderBreakage();
             });
             row.append(button);
+            if (delta < 0) row.append(output);
           }
           items.append(row);
         });
