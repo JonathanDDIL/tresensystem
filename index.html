@@ -1257,6 +1257,15 @@
             <input id="new-person-nfc" readonly aria-haspopup="dialog"
               placeholder="Chip erfassen" />
           </label>
+          <label class="admin-field">Status
+            <select id="new-person-status" required>
+              <option value="">Status auswählen</option>
+              <option>Fux</option>
+              <option>Bursch</option>
+              <option>AH</option>
+              <option>Sonstige</option>
+            </select>
+          </label>
           <label class="admin-field">Passwort
             <input id="new-person-password" type="password" maxlength="128" autocomplete="new-password" required />
           </label>
@@ -1279,6 +1288,15 @@
           <label class="admin-field">
             Biernamen ändern
             <input id="edit-beer-name" type="text" maxlength="80" autocomplete="off" required disabled />
+          </label>
+          <label class="admin-field">Status
+            <select id="edit-person-status" disabled>
+              <option value="">Status auswählen</option>
+              <option>Fux</option>
+              <option>Bursch</option>
+              <option>AH</option>
+              <option>Sonstige</option>
+            </select>
           </label>
           <label class="admin-field">NFC-Kennung ersetzen
             <input id="edit-person-nfc" readonly aria-haspopup="dialog" placeholder="Chip erfassen" disabled />
@@ -1523,6 +1541,7 @@
         id: `drink-${i + 1}`,
         name: `Getränk ${i + 1}`,
         priceCents: 100,
+        valueCents: null,
       }));
 
       // 4. Hilfsfunktionen für Abrechnungsmonat, Guthaben und Euro-Anzeige.
@@ -1661,6 +1680,10 @@
         if (saved.revision < state.revision) return;
         state = normalizeState(saved);
         people = state.people;
+        for (const drink of drinks) {
+          const savedDrink = saved.drinks?.find(({ id }) => id === drink.id);
+          if (savedDrink) drink.valueCents = savedDrink.valueCents;
+        }
         activePerson =
           people.find((person) => person.id === (activePerson?.id || "person-01")) || people[0];
         storageReady = true;
@@ -2618,11 +2641,14 @@
         current.hidden = !person;
         current.textContent = person ? `Aktuelles Guthaben: ${euro(balanceFor(person.id))}` : "";
         $("edit-beer-name").disabled = !person;
+        $("edit-person-status").disabled = !person;
         $("edit-person-nfc").disabled = !person;
         $("new-balance").disabled = !person;
         if (resetFields) {
           $("edit-beer-name").value = person ? beerNameOf(person) : "";
           $("edit-person-nfc").value = "";
+          $("edit-person-status").value = person?.status || "";
+          $("edit-person-status").options[0].disabled = Boolean(person?.status);
           $("new-balance").value = "";
         }
         updateBalanceSaveButton();
@@ -2642,9 +2668,11 @@
         const person = people.find(({ id }) => id === balancePersonId);
         const beerName = $("edit-beer-name").value.trim();
         const balance = $("new-balance").value.trim();
+        const status = $("edit-person-status").value;
+        const statusChanged = Boolean(status && status !== person?.status);
         $("save-balance").disabled = savingUser || !storageReady || !person ||
           !beerName || (balance !== "" && parseEuroInput(balance) === null) ||
-          (balance === "" && !$("edit-person-nfc").value && beerName === beerNameOf(person));
+          (balance === "" && !$("edit-person-nfc").value && !statusChanged && beerName === beerNameOf(person));
       }
 
       // Für jeden Monat wird der gespeicherte Kontostand ausgewertet, nicht nur der laufende Monat.
@@ -3053,6 +3081,7 @@
           $("new-person-name").value = "";
           $("new-person-nfc").value = "";
           $("new-person-password").value = "";
+          $("new-person-status").value = "";
         }
         if (view === "balance") {
           balancePersonId = null;
@@ -3169,6 +3198,7 @@
         showAdminView(adminParentView[adminView] || "overview"),
       );
       $("new-balance").addEventListener("input", updateBalanceSaveButton);
+      $("edit-person-status").addEventListener("change", updateBalanceSaveButton);
       $("edit-beer-name").addEventListener("input", updateBalanceSaveButton);
       $("admin-month").addEventListener("input", renderMonthlyReport);
       $("monthly-person-search").addEventListener("input", renderMonthlyReport);
@@ -3241,12 +3271,13 @@
             throw Error("Bitte Biername, Vor- und Nachname und NFC-Kennung eingeben.");
           if (beerName.length > 80 || name.length > 80 || nfcId.length > 120)
             throw Error("Name oder NFC-Kennung ist zu lang.");
-          await saveAdminChange({ action: "create-person", beerName, name, nfcId, password: $("new-person-password").value });
+          await saveAdminChange({ action: "create-person", beerName, name, nfcId, status: $("new-person-status").value, password: $("new-person-password").value });
           adminMessage(`${beerName} wurde mit 0,00 € Guthaben angelegt.`);
           $("new-person-beer-name").value = "";
           $("new-person-name").value = "";
           $("new-person-nfc").value = "";
           $("new-person-password").value = "";
+          $("new-person-status").value = "";
         } catch (error) {
           adminMessage(error.message, true);
         }
@@ -3260,6 +3291,8 @@
         const beerName = $("edit-beer-name").value.trim();
         const balance = $("new-balance").value.trim();
         const change = { action: "edit-person", personId };
+        const status = $("edit-person-status").value;
+        if (status && status !== person?.status) change.status = status;
         const nfcId = $("edit-person-nfc").value;
         if (nfcId) change.nfcId = nfcId;
         if (beerName !== beerNameOf(person)) change.beerName = beerName;

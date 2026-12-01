@@ -58,15 +58,25 @@ function verifyPerson(person, password) {
   requireInput(timingSafeEqual(expected, passwordHash(password, salt)), "Falsches Passwort.");
 }
 
+const personStatuses = ["Fux", "Bursch", "AH", "Sonstige"];
+const drinks = Array.from({ length: 9 }, (_, i) => ({
+  id: `drink-${i + 1}`,
+  name: `Getränk ${i + 1}`,
+  priceCents: 100,
+  valueCents: null,
+}));
+
 function publicState(data) {
   return {
     ...ensureInventory(data),
+    drinks,
     people: data.people.map(({ passwordSalt, passwordDigest, nfcId, ...person }) => person),
     transactions: data.transactions.map(({ nfcId, ...entry }) => entry),
   };
 }
 
 function createPerson(data, input) {
+  requireInput(personStatuses.includes(input.status), "Bitte einen gültigen Status auswählen.");
   const beerName = typeof input.beerName === "string" ? input.beerName.trim() : "";
   const name = typeof input.name === "string" ? input.name.trim() : "";
   const nfcId = typeof input.nfcId === "string" ? input.nfcId.trim() : "";
@@ -81,7 +91,7 @@ function createPerson(data, input) {
     "Bitte ein Passwort eingeben.");
   const passwordSalt = randomBytes(16).toString("hex");
   const passwordDigest = passwordHash(input.password, passwordSalt).toString("hex");
-  data.people.push({ passwordSalt, passwordDigest, id: "person-" + String(number).padStart(2, "0"), beerName, name, nfcId });
+  data.people.push({ passwordSalt, passwordDigest, id: "person-" + String(number).padStart(2, "0"), beerName, name, nfcId, status: input.status });
 }
 
 function balanceAt(data, personId, month) {
@@ -252,8 +262,12 @@ function applyChange(data, input) {
   }
 
   if (input.action === "edit-person") {
-    requireInput(input.beerName !== undefined || input.targetCents !== undefined || input.nfcId !== undefined,
+    requireInput(input.beerName !== undefined || input.targetCents !== undefined || input.nfcId !== undefined || input.status !== undefined,
       "Keine Änderungen angegeben.");
+    if (input.status !== undefined) {
+      requireInput(personStatuses.includes(input.status), "Bitte einen gültigen Status auswählen.");
+      person.status = input.status;
+    }
     if (input.beerName !== undefined) {
       const beerName = typeof input.beerName === "string" ? input.beerName.trim() : "";
       requireInput(beerName && beerName.length <= 80, "Bitte einen gültigen Biernamen eingeben.");
@@ -282,15 +296,15 @@ function applyChange(data, input) {
     return { transaction: previous, duplicate: true };
   }
   requireInput(month === input.month, "Der Monat hat gewechselt. Bitte die Beträge erneut prüfen.");
-  requireInput(typeof productId === "string" && /^drink-[1-9]$/.test(productId),
-    "Getränk nicht gefunden.");
+  const drink = drinks.find(({ id }) => id === productId);
+  requireInput(drink, "Getränk nicht gefunden.");
   requireInput(Number.isInteger(quantity) && quantity >= 1 && quantity <= 99,
     "Die Anzahl muss zwischen 1 und 99 liegen.");
 
-  const unitPriceCents = 100;
+  const unitPriceCents = drink.priceCents;
   const transaction = {
     id, personId: person.id, personName: person.name, beerName: person.beerName, nfcId: person.nfcId,
-    productId, productName: "Getränk " + productId.slice(-1), quantity,
+    productId, productName: drink.name, quantity,
     unitPriceCents, totalCents: quantity * unitPriceCents, createdAt, month,
   };
   data.transactions.push(transaction);
