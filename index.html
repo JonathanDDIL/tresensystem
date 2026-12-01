@@ -795,22 +795,6 @@
         text-align: center;
       }
 
-      .date-parts {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-      }
-
-      .date-parts input {
-        width: 3.25rem;
-        padding-inline: 4px;
-        text-align: center;
-      }
-
-      #inventory-year {
-        width: 5rem;
-      }
-
       #bierwart-dialog > .modal-body {
         padding-block-end: calc(var(--modal-padding) + var(--stock-keyboard-space, 0px));
       }
@@ -1378,13 +1362,8 @@
         <form id="admin-inventory-form" class="admin-form" hidden>
           <div class="admin-field">
             <span id="inventory-date-label">Inventurdatum</span>
-            <div class="date-parts" role="group" aria-labelledby="inventory-date-label">
-              <input id="inventory-day" inputmode="numeric" maxlength="2" placeholder="dd" aria-label="Tag" required />
-              <span aria-hidden="true">.</span>
-              <input id="inventory-month" inputmode="numeric" maxlength="2" placeholder="mm" aria-label="Monat" required />
-              <span aria-hidden="true">.</span>
-              <input id="inventory-year" inputmode="numeric" maxlength="4" placeholder="yyyy" aria-label="Jahr" required />
-            </div>
+            <input id="inventory-date" inputmode="numeric" autocomplete="off"
+              aria-labelledby="inventory-date-label" spellcheck="false" required />
           </div>
           <button type="button" id="inventory-next" class="primary">Weiter</button>
           <fieldset id="inventory-fields" class="inventory-fields" hidden disabled>
@@ -2857,10 +2836,12 @@
         $("inventory-items").append(label);
       }
 
-      const stockDateFields = ["inventory-day", "inventory-month", "inventory-year"].map($);
+      const stockDateInput = $("inventory-date");
+      const dateMask = "dd.mm.yyyy";
+      const dateSlots = [0, 1, 3, 4, 6, 7, 8, 9];
 
       function stockEntryDate() {
-        const [day, month, year] = stockDateFields.map(({ value }) => value);
+        const [day, month, year] = stockDateInput.value.split(".");
         if (!/^\d{2}$/.test(day) || !/^\d{2}$/.test(month) || !/^[1-9]\d{3}$/.test(year)) return null;
         const iso = `${year}-${month}-${day}`;
         const date = new Date(iso + "T00:00:00Z");
@@ -2876,7 +2857,7 @@
       }
 
       function continueStockEntry() {
-        const field = stockDateFields.find(({ value }) => !value) || stockDateFields[0];
+        const field = stockDateInput;
         field.setCustomValidity(stockEntryDate() ? "" : "Bitte ein gültiges Datum bis heute im Format dd.mm.yyyy eingeben.");
         if (!field.reportValidity()) return;
         showStockEntryFields(true);
@@ -2884,19 +2865,60 @@
       }
 
       $("inventory-next").addEventListener("click", continueStockEntry);
-      for (const field of stockDateFields) {
-        field.addEventListener("click", () => field.select());
-        field.addEventListener("keydown", (event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          continueStockEntry();
-        });
-        field.addEventListener("input", () => {
-          field.value = field.value.replace(/[^0-9]/g, "");
-          stockDateFields.forEach((part) => part.setCustomValidity(""));
-          showStockEntryFields(false);
-        });
+      function editStockDate(type, digits = "") {
+        const { selectionStart: start, selectionEnd: end, value } = stockDateInput;
+        const next = [...(value.length === dateMask.length ? value : dateMask)];
+        const selected = dateSlots.filter((slot) => slot >= start && slot < end);
+        for (const slot of selected) next[slot] = dateMask[slot];
+
+        let cursor = start;
+        if (type.startsWith("delete")) {
+          const slot = type.endsWith("Backward")
+            ? dateSlots.findLast((position) => position < start)
+            : dateSlots.find((position) => position >= start);
+          if (start === end && slot !== undefined) {
+            next[slot] = dateMask[slot];
+            cursor = slot;
+          }
+        } else {
+          const slots = dateSlots.filter((slot) => slot >= start);
+          for (const [index, digit] of [...digits].slice(0, slots.length).entries()) {
+            const slot = slots[index];
+            next[slot] = digit;
+            cursor = slots[index + 1] ?? dateMask.length;
+          }
+        }
+        stockDateInput.value = next.join("");
+        stockDateInput.setSelectionRange(cursor, cursor);
+        stockDateInput.setCustomValidity("");
+        showStockEntryFields(false);
       }
+
+      stockDateInput.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        continueStockEntry();
+      });
+      stockDateInput.addEventListener("beforeinput", (event) => {
+        if (!event.cancelable) return;
+        event.preventDefault();
+        if (event.inputType.startsWith("delete")) editStockDate(event.inputType);
+        else if (/^\d+$/.test(event.data || "")) editStockDate(event.inputType, event.data);
+      });
+      stockDateInput.addEventListener("paste", (event) => {
+        event.preventDefault();
+        const digits = event.clipboardData.getData("text").replace(/[^0-9]/g, "");
+        if (digits) editStockDate("insertText", digits);
+      });
+      stockDateInput.addEventListener("input", () => {
+        // Manche Eingabemethoden senden kein abbrechbares beforeinput.
+        const value = stockDateInput.value;
+        stockDateInput.value = [...dateMask].map((part, index) =>
+          part !== "." && /^[0-9]$/.test(value[index] || "") ? value[index] : part,
+        ).join("");
+        stockDateInput.setCustomValidity("");
+        showStockEntryFields(false);
+      });
 
       $("inventory-add").addEventListener("click", () => {
         $("inventory-drink-form").reset();
@@ -3004,11 +3026,8 @@
           $("inventory-date-label").textContent = delivery ? "Lieferdatum" : "Inventurdatum";
           $("inventory-save").textContent = delivery ? "Lieferung eintragen" : "Inventur eintragen";
           $("admin-inventory-form").reset();
-          const today = displayDay(inventoryDayFormat.format(new Date())).split(".");
-          stockDateFields.forEach((field, index) => {
-            field.setCustomValidity("");
-            field.value = delivery ? "" : today[index];
-          });
+          stockDateInput.setCustomValidity("");
+          stockDateInput.value = displayDay(inventoryDayFormat.format(new Date()));
           showStockEntryFields(false);
           $("inventory-items").replaceChildren();
           for (const { name } of state.inventory?.stock || []) addInventoryItem(name);
