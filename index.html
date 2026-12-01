@@ -2791,35 +2791,60 @@
       const stockItems = $("inventory-items");
       const stockDialogBody = $("bierwart-dialog").querySelector(".modal-body");
       const stockViewport = window.visualViewport;
+      const stockViewportHeight = () => stockViewport?.height ?? window.innerHeight;
+      let stockRestingHeight = stockViewportHeight();
       let stockScrollFrame;
+      let stockFocus;
 
       function keepStockInputAboveKeyboard() {
         cancelAnimationFrame(stockScrollFrame);
         stockScrollFrame = requestAnimationFrame(() => {
           const field = document.activeElement;
-          const viewportBottom = stockViewport
-            ? stockViewport.offsetTop + stockViewport.height : window.innerHeight;
-          const keyboardOpen = stockViewport?.scale === 1 &&
-            document.documentElement.clientHeight - stockViewport.height > 100;
-          if (!keyboardOpen || !stockItems.contains(field) || field.tagName !== "INPUT") {
+          const height = stockViewportHeight();
+          if (!stockItems.contains(field) || field.tagName !== "INPUT") {
+            stockFocus = null;
+            if (height >= stockRestingHeight - 80 || !$("bierwart-dialog").open)
+              stockRestingHeight = height;
+            stockDialogBody.style.removeProperty("--stock-keyboard-space");
+            return;
+          }
+          if (stockFocus?.field !== field) {
+            stockFocus = { field, initialBottom: field.getBoundingClientRect().bottom };
+          }
+
+          const keyboardOpen = (stockViewport?.scale ?? 1) === 1 &&
+            Math.max(stockRestingHeight, document.documentElement.clientHeight) - height > 80;
+          if (!keyboardOpen) {
             stockDialogBody.style.removeProperty("--stock-keyboard-space");
             return;
           }
 
-          const gap = 12;
+          const viewportBottom = (stockViewport?.offsetTop ?? 0) + height;
           const bodyBottom = stockDialogBody.getBoundingClientRect().bottom;
           const availableBottom = Math.min(bodyBottom, viewportBottom);
+          const gap = 4;
           const overlap = Math.max(0, bodyBottom - viewportBottom);
           stockDialogBody.style.setProperty("--stock-keyboard-space", `${overlap + gap}px`);
-          const covered = field.getBoundingClientRect().bottom - availableBottom + gap;
-          if (covered > 0) stockDialogBody.scrollTop += covered;
+
+          const distance = field.getBoundingClientRect().bottom - availableBottom + gap;
+          const coveredBeforeBrowserScroll = stockFocus.initialBottom > availableBottom - gap;
+          if (coveredBeforeBrowserScroll || distance > 0) {
+            stockFocus.initialBottom = -Infinity;
+            if (Math.abs(distance) > 1) stockDialogBody.scrollTop += distance;
+          }
         });
       }
 
+      stockItems.addEventListener("pointerdown", (event) => {
+        if (event.target.tagName !== "INPUT") return;
+        const field = event.target;
+        stockFocus = { field, initialBottom: field.getBoundingClientRect().bottom };
+      });
       stockItems.addEventListener("focusin", keepStockInputAboveKeyboard);
       stockItems.addEventListener("focusout", keepStockInputAboveKeyboard);
       stockViewport?.addEventListener("resize", keepStockInputAboveKeyboard);
       stockViewport?.addEventListener("scroll", keepStockInputAboveKeyboard);
+      window.addEventListener("resize", keepStockInputAboveKeyboard);
 
       function addInventoryItem(name) {
         const label = document.createElement("label");
