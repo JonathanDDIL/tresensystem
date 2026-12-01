@@ -811,6 +811,10 @@
         width: 5rem;
       }
 
+      #bierwart-dialog > .modal-body {
+        padding-block-end: calc(var(--modal-padding) + var(--stock-keyboard-space, 0px));
+      }
+
       .inventory-item {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 6rem;
@@ -2804,6 +2808,39 @@
           list.append(row);
         }
       }
+
+      const stockItems = $("inventory-items");
+      const stockDialogBody = $("bierwart-dialog").querySelector(".modal-body");
+      const stockViewport = window.visualViewport;
+      let stockScrollFrame;
+
+      function keepStockInputAboveKeyboard() {
+        cancelAnimationFrame(stockScrollFrame);
+        stockScrollFrame = requestAnimationFrame(() => {
+          const field = document.activeElement;
+          const viewportBottom = stockViewport
+            ? stockViewport.offsetTop + stockViewport.height : window.innerHeight;
+          const keyboardOpen = stockViewport?.scale === 1 &&
+            document.documentElement.clientHeight - stockViewport.height > 100;
+          if (!keyboardOpen || !stockItems.contains(field) || field.tagName !== "INPUT") {
+            stockDialogBody.style.removeProperty("--stock-keyboard-space");
+            return;
+          }
+
+          const gap = 12;
+          const bodyBottom = stockDialogBody.getBoundingClientRect().bottom;
+          const availableBottom = Math.min(bodyBottom, viewportBottom);
+          const overlap = Math.max(0, bodyBottom - viewportBottom);
+          stockDialogBody.style.setProperty("--stock-keyboard-space", `${overlap + gap}px`);
+          const covered = field.getBoundingClientRect().bottom - availableBottom + gap;
+          if (covered > 0) stockDialogBody.scrollTop += covered;
+        });
+      }
+
+      stockItems.addEventListener("focusin", keepStockInputAboveKeyboard);
+      stockItems.addEventListener("focusout", keepStockInputAboveKeyboard);
+      stockViewport?.addEventListener("resize", keepStockInputAboveKeyboard);
+      stockViewport?.addEventListener("scroll", keepStockInputAboveKeyboard);
 
       function addInventoryItem(name) {
         const label = document.createElement("label");
