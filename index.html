@@ -1358,9 +1358,10 @@
         <form id="admin-inventory-form" class="admin-form" hidden>
           <label class="admin-field">
             <span id="inventory-date-label">Inventurdatum</span>
-            <input id="inventory-date" type="date" required />
+            <input id="inventory-date" type="text" placeholder="TT/MM/JJJJ" maxlength="10" autocomplete="off" required />
           </label>
-          <fieldset id="inventory-fields" class="inventory-fields" hidden>
+          <button type="button" id="inventory-next" class="primary">Weiter</button>
+          <fieldset id="inventory-fields" class="inventory-fields" hidden disabled>
             <div id="inventory-items" class="admin-form"></div>
             <button id="inventory-add" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -2463,14 +2464,13 @@
       }
 
       // Zeitstempel als lesbares Datum mit Uhrzeit ausgeben.
+      const bookingTimeFormat = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric",
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      });
+
       function bookingTime(timestamp) {
-        return new Intl.DateTimeFormat("de-DE", {
-          day: "2-digit",
-          month: "2-digit",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        }).format(new Date(timestamp));
+        return bookingTimeFormat.format(new Date(timestamp));
       }
 
       function renderReport() {
@@ -2708,10 +2708,7 @@
         }
       }
 
-      const rangeDateFormat = new Intl.DateTimeFormat("de-DE", {
-        dateStyle: "medium", timeZone: "UTC",
-      });
-      const rangeDate = (day) => new Date(day + "T00:00:00Z");
+      const displayDay = (iso) => iso.split("-").reverse().join("/");
 
       $("download-protocol").addEventListener("click", async () => {
         const button = $("download-protocol");
@@ -2744,7 +2741,7 @@
         $("protocol-delivery-empty").hidden = deliveries.length > 0;
         for (const delivery of deliveries) {
           const table = document.createElement("table");
-          table.createCaption().textContent = "Lieferung vom " + rangeDateFormat.format(rangeDate(delivery.date));
+          table.createCaption().textContent = "Lieferung vom " + displayDay(delivery.date);
           const heading = table.createTHead().insertRow();
           for (const label of ["Getränk", "Gelieferte Anzahl"]) {
             const column = document.createElement("th");
@@ -2772,7 +2769,7 @@
         const latest = state.inventory?.counts.at(-1);
         $("stock-date").hidden = !latest;
         $("stock-date").textContent = latest
-          ? `Letzte eingetragene Inventur: ${rangeDateFormat.format(rangeDate(latest.date))}` : "";
+          ? `Letzte eingetragene Inventur: ${displayDay(latest.date)}` : "";
         list.replaceChildren();
         for (const { name, bottles } of state.inventory?.stock || []) {
           const row = document.createElement("li");
@@ -2801,8 +2798,39 @@
         $("inventory-items").append(label);
       }
 
-      $("inventory-date").addEventListener("input", () => {
-        $("inventory-fields").hidden = !$("inventory-date").value || !$("inventory-date").validity.valid;
+      function stockEntryDate() {
+        const value = $("inventory-date").value.trim();
+        if (!/^\d{2}\/\d{2}\/[1-9]\d{3}$/.test(value)) return null;
+        const iso = value.split("/").reverse().join("-");
+        const date = new Date(iso + "T00:00:00Z");
+        return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso &&
+          iso <= inventoryDayFormat.format(new Date()) ? iso : null;
+      }
+
+      function showStockEntryFields(visible) {
+        const fields = $("inventory-fields");
+        fields.hidden = !visible;
+        fields.disabled = !visible;
+        $("inventory-next").hidden = visible;
+      }
+
+      function continueStockEntry() {
+        const field = $("inventory-date");
+        field.setCustomValidity(stockEntryDate() ? "" : "Bitte ein gültiges Datum bis heute im Format TT/MM/JJJJ eingeben.");
+        if (!field.reportValidity()) return;
+        showStockEntryFields(true);
+        $("inventory-items").querySelector("input")?.focus();
+      }
+
+      $("inventory-next").addEventListener("click", continueStockEntry);
+      $("inventory-date").addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        continueStockEntry();
+      });
+      $("inventory-date").addEventListener("input", (event) => {
+        event.currentTarget.setCustomValidity("");
+        showStockEntryFields(false);
       });
 
       $("inventory-add").addEventListener("click", () => {
@@ -2836,7 +2864,11 @@
         event.preventDefault();
         const save = $("inventory-save");
         if (save.disabled || $("inventory-fields").hidden) return;
-        const date = $("inventory-date").value;
+        const date = stockEntryDate();
+        if (!date) {
+          continueStockEntry();
+          return;
+        }
         const items = [...$("inventory-items").querySelectorAll("input")].map((input) => ({
           name: input.dataset.drink, bottles: input.valueAsNumber,
         }));
@@ -2907,10 +2939,13 @@
           $("inventory-date-label").textContent = delivery ? "Lieferdatum" : "Inventurdatum";
           $("inventory-save").textContent = delivery ? "Lieferung eintragen" : "Inventur eintragen";
           $("admin-inventory-form").reset();
-          $("inventory-date").max = inventoryDayFormat.format(new Date());
-          $("inventory-fields").hidden = true;
+          const field = $("inventory-date");
+          field.setCustomValidity("");
+          field.value = delivery ? "" : displayDay(inventoryDayFormat.format(new Date()));
+          showStockEntryFields(false);
           $("inventory-items").replaceChildren();
           for (const { name } of state.inventory?.stock || []) addInventoryItem(name);
+          if (!delivery) $("inventory-next").focus();
         }
         if (view === "convent") renderProtocolDeliveries();
         if (view === "monthly") {

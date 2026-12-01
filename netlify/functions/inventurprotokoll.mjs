@@ -1,8 +1,7 @@
 import PDFDocument from "pdfkit";
 import { getPool } from "./tresen.mjs";
 
-const labelDate = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeZone: "UTC" });
-const dateText = (date) => labelDate.format(new Date(date + "T00:00:00Z"));
+const dateText = (date) => date.split("-").reverse().join("/");
 const inEntryOrder = (a, b) => a.recordedAt.localeCompare(b.recordedAt);
 
 export function protocolTables(inventory) {
