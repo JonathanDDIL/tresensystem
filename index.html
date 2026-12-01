@@ -795,6 +795,22 @@
         text-align: center;
       }
 
+      .date-parts {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .date-parts input {
+        width: 3.25rem;
+        padding-inline: 4px;
+        text-align: center;
+      }
+
+      #inventory-year {
+        width: 5rem;
+      }
+
       .inventory-item {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 6rem;
@@ -1356,10 +1372,16 @@
         </section>
 
         <form id="admin-inventory-form" class="admin-form" hidden>
-          <label class="admin-field">
+          <div class="admin-field">
             <span id="inventory-date-label">Inventurdatum</span>
-            <input id="inventory-date" type="text" placeholder="TT/MM/JJJJ" maxlength="10" autocomplete="off" required />
-          </label>
+            <div class="date-parts" role="group" aria-labelledby="inventory-date-label">
+              <input id="inventory-day" inputmode="numeric" maxlength="2" placeholder="dd" aria-label="Tag" required />
+              <span aria-hidden="true">.</span>
+              <input id="inventory-month" inputmode="numeric" maxlength="2" placeholder="mm" aria-label="Monat" required />
+              <span aria-hidden="true">.</span>
+              <input id="inventory-year" inputmode="numeric" maxlength="4" placeholder="yyyy" aria-label="Jahr" required />
+            </div>
+          </div>
           <button type="button" id="inventory-next" class="primary">Weiter</button>
           <fieldset id="inventory-fields" class="inventory-fields" hidden disabled>
             <div id="inventory-items" class="admin-form"></div>
@@ -2470,7 +2492,7 @@
       });
 
       function bookingTime(timestamp) {
-        return bookingTimeFormat.format(new Date(timestamp));
+        return bookingTimeFormat.format(new Date(timestamp)).replaceAll("/", ".");
       }
 
       function renderReport() {
@@ -2708,7 +2730,7 @@
         }
       }
 
-      const displayDay = (iso) => iso.split("-").reverse().join("/");
+      const displayDay = (iso) => iso.split("-").reverse().join(".");
 
       $("download-protocol").addEventListener("click", async () => {
         const button = $("download-protocol");
@@ -2798,10 +2820,12 @@
         $("inventory-items").append(label);
       }
 
+      const stockDateFields = ["inventory-day", "inventory-month", "inventory-year"].map($);
+
       function stockEntryDate() {
-        const value = $("inventory-date").value.trim();
-        if (!/^\d{2}\/\d{2}\/[1-9]\d{3}$/.test(value)) return null;
-        const iso = value.split("/").reverse().join("-");
+        const [day, month, year] = stockDateFields.map(({ value }) => value);
+        if (!/^\d{2}$/.test(day) || !/^\d{2}$/.test(month) || !/^[1-9]\d{3}$/.test(year)) return null;
+        const iso = `${year}-${month}-${day}`;
         const date = new Date(iso + "T00:00:00Z");
         return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso &&
           iso <= inventoryDayFormat.format(new Date()) ? iso : null;
@@ -2815,23 +2839,27 @@
       }
 
       function continueStockEntry() {
-        const field = $("inventory-date");
-        field.setCustomValidity(stockEntryDate() ? "" : "Bitte ein gültiges Datum bis heute im Format TT/MM/JJJJ eingeben.");
+        const field = stockDateFields.find(({ value }) => !value) || stockDateFields[0];
+        field.setCustomValidity(stockEntryDate() ? "" : "Bitte ein gültiges Datum bis heute im Format dd.mm.yyyy eingeben.");
         if (!field.reportValidity()) return;
         showStockEntryFields(true);
         $("inventory-items").querySelector("input")?.focus();
       }
 
       $("inventory-next").addEventListener("click", continueStockEntry);
-      $("inventory-date").addEventListener("keydown", (event) => {
-        if (event.key !== "Enter") return;
-        event.preventDefault();
-        continueStockEntry();
-      });
-      $("inventory-date").addEventListener("input", (event) => {
-        event.currentTarget.setCustomValidity("");
-        showStockEntryFields(false);
-      });
+      for (const field of stockDateFields) {
+        field.addEventListener("click", () => field.select());
+        field.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          continueStockEntry();
+        });
+        field.addEventListener("input", () => {
+          field.value = field.value.replace(/[^0-9]/g, "");
+          stockDateFields.forEach((part) => part.setCustomValidity(""));
+          showStockEntryFields(false);
+        });
+      }
 
       $("inventory-add").addEventListener("click", () => {
         $("inventory-drink-form").reset();
@@ -2939,9 +2967,11 @@
           $("inventory-date-label").textContent = delivery ? "Lieferdatum" : "Inventurdatum";
           $("inventory-save").textContent = delivery ? "Lieferung eintragen" : "Inventur eintragen";
           $("admin-inventory-form").reset();
-          const field = $("inventory-date");
-          field.setCustomValidity("");
-          field.value = delivery ? "" : displayDay(inventoryDayFormat.format(new Date()));
+          const today = displayDay(inventoryDayFormat.format(new Date())).split(".");
+          stockDateFields.forEach((field, index) => {
+            field.setCustomValidity("");
+            field.value = delivery ? "" : today[index];
+          });
           showStockEntryFields(false);
           $("inventory-items").replaceChildren();
           for (const { name } of state.inventory?.stock || []) addInventoryItem(name);
