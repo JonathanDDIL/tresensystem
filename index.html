@@ -2829,8 +2829,7 @@
         count.min = "0";
         count.step = "1";
         count.inputMode = "numeric";
-        count.required = true;
-        if (adminView === "delivery") count.value = "0";
+        count.required = adminView !== "delivery";
         count.dataset.drink = name;
         label.append(name, count);
         $("inventory-items").append(label);
@@ -2956,11 +2955,12 @@
           continueStockEntry();
           return;
         }
-        const items = [...$("inventory-items").querySelectorAll("input")].map((input) => ({
-          name: input.dataset.drink, bottles: input.valueAsNumber,
-        }));
         const view = adminView;
         const delivery = view === "delivery";
+        const items = [...stockItems.querySelectorAll("input")].map((input) => ({
+          name: input.dataset.drink,
+          bottles: delivery && input.value === "" ? 0 : input.valueAsNumber,
+        }));
         const change = { action: delivery ? "record-delivery" : "record-inventory", date, items };
         if (delivery) {
           const key = JSON.stringify(change);
@@ -3031,7 +3031,7 @@
           showStockEntryFields(false);
           $("inventory-items").replaceChildren();
           for (const { name } of state.inventory?.stock || []) addInventoryItem(name);
-          if (!delivery) $("inventory-next").focus();
+          $("inventory-next").focus();
         }
         if (view === "convent") renderProtocolDeliveries();
         if (view === "monthly") {
