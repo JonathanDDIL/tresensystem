@@ -2828,8 +2828,8 @@
 
           const distance = field.getBoundingClientRect().bottom - availableBottom + gap;
           const coveredBeforeBrowserScroll = stockFocus.initialBottom > availableBottom - gap;
-          if (coveredBeforeBrowserScroll || distance > 0) {
-            stockFocus.initialBottom = -Infinity;
+          if (coveredBeforeBrowserScroll || distance > 0) stockFocus.alignToKeyboard = true;
+          if (stockFocus.alignToKeyboard) {
             if (Math.abs(distance) > 1) stockDialogBody.scrollTop += distance;
           }
         });
@@ -2840,7 +2840,20 @@
         const field = event.target;
         stockFocus = { field, initialBottom: field.getBoundingClientRect().bottom };
       });
-      stockItems.addEventListener("focusin", keepStockInputAboveKeyboard);
+      stockItems.addEventListener("focusin", (event) => {
+        const field = event.target;
+        // Tastatur-Weiter: Auch nach dem automatischen Browser-Scrollen
+        // das nächste Feld an der Tastatur ausrichten.
+        if (field.tagName === "INPUT" && stockItems.contains(event.relatedTarget)) {
+          stockFocus = { field, initialBottom: field.getBoundingClientRect().bottom,
+            alignToKeyboard: true };
+        }
+        keepStockInputAboveKeyboard();
+        // Android kann nach focusin noch einmal selbst scrollen.
+        for (const delay of [100, 300]) setTimeout(() => {
+          if (document.activeElement === field) keepStockInputAboveKeyboard();
+        }, delay);
+      });
       stockItems.addEventListener("focusout", keepStockInputAboveKeyboard);
       stockViewport?.addEventListener("resize", keepStockInputAboveKeyboard);
       stockViewport?.addEventListener("scroll", keepStockInputAboveKeyboard);
