@@ -59,7 +59,7 @@ function verifyPerson(person, password) {
 }
 
 const personStatuses = ["Fux", "Bursch", "AH", "Sonstige"];
-const drinks = Array.from({ length: 9 }, (_, i) => ({
+export const drinks = Array.from({ length: 9 }, (_, i) => ({
   id: `drink-${i + 1}`,
   name: `Getränk ${i + 1}`,
   priceCents: 100,
@@ -94,7 +94,7 @@ function createPerson(data, input) {
   data.people.push({ passwordSalt, passwordDigest, id: "person-" + String(number).padStart(2, "0"), beerName, name, nfcId, status: input.status });
 }
 
-function balanceAt(data, personId, month) {
+export function balanceAt(data, personId, month) {
   const belongs = (entry) => entry.personId === personId && entry.month === month;
   const purchases = data.transactions.filter(belongs).reduce((sum, entry) => sum + entry.totalCents, 0);
   const corrections = data.adjustments.filter(belongs).reduce((sum, entry) => sum + entry.amountCents, 0);
@@ -121,7 +121,7 @@ const inventoryDateFormat = new Intl.DateTimeFormat("sv-SE", {
 });
 const inventoryKey = (name) => name.toLocaleLowerCase("de");
 
-function ensureInventory(data) {
+export function ensureInventory(data) {
   data.inventory ??= {
     stock: inventoryDrinks.map((name) => ({ name, bottles: null })),
     counts: [],

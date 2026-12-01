@@ -1395,7 +1395,8 @@
         </form>
 
         <section id="admin-meetings-view" aria-label="Convente" hidden>
-          <button type="button" class="primary" disabled>Herunterladen</button>
+          <button id="download-convent" type="button" class="primary">Herunterladen</button>
+          <p id="download-convent-error" class="error" role="alert" hidden></p>
         </section>
 
         <section id="admin-inventory-protocols" aria-label="Inventurprotokolle" hidden>
@@ -2743,28 +2744,35 @@
 
       const displayDay = (iso) => iso.split("-").reverse().join(".");
 
-      $("download-protocol").addEventListener("click", async () => {
-        const button = $("download-protocol");
-        const error = $("download-protocol-error");
-        button.disabled = true;
-        error.hidden = true;
-        try {
-          const response = await fetch("/.netlify/functions/inventurprotokoll");
-          if (!response.ok || !response.headers.get("Content-Type")?.includes("application/pdf"))
-            throw new Error("PDF download failed");
-          const url = URL.createObjectURL(await response.blob());
-          const download = document.createElement("a");
-          download.href = url;
-          download.download = "Inventurprotokolle.pdf";
-          download.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        } catch {
-          error.textContent = "Inventurprotokoll konnte nicht heruntergeladen werden.";
-          error.hidden = false;
-        } finally {
-          button.disabled = false;
-        }
-      });
+      function attachReportDownload(id, endpoint, filename, errorMessage) {
+        $(id).addEventListener("click", async () => {
+          const button = $(id);
+          const error = $(id + "-error");
+          button.disabled = true;
+          error.hidden = true;
+          try {
+            const response = await fetch(endpoint);
+            if (!response.ok || !response.headers.get("Content-Type")?.includes("application/pdf"))
+              throw new Error("PDF download failed");
+            const url = URL.createObjectURL(await response.blob());
+            const download = document.createElement("a");
+            download.href = url;
+            download.download = filename;
+            download.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          } catch {
+            error.textContent = errorMessage;
+            error.hidden = false;
+          } finally {
+            button.disabled = false;
+          }
+        });
+      }
+
+      attachReportDownload("download-protocol", "/.netlify/functions/inventurprotokoll",
+        "Inventurprotokolle.pdf", "Inventurprotokoll konnte nicht heruntergeladen werden.");
+      attachReportDownload("download-convent", "/.netlify/functions/conventsbericht",
+        "Bierwartsbericht_Convent.pdf", "Bierwartsbericht konnte nicht heruntergeladen werden.");
 
       function renderProtocolDeliveries() {
         const deliveries = [...(state.inventory?.deliveries || [])]
